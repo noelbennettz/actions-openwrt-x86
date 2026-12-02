@@ -381,7 +381,7 @@ by `diy-part1.sh` for this variant only:
 
 - **Connection**: paste a `vpn://` link or an AmneziaWG `.conf`, press Add, and
   the interface plus its peer are created and brought up, with live state
-  ("Connected · last success 12 seconds ago"), traffic counters, a Details fold
+  ("Connected · last success 12 seconds ago"), traffic counters, a Settings fold
   and Remove. Nothing is typed into a protocol form, and nothing is called
   "handshake" or "proto" on screen.
 - **Split routing**: two modes (all traffic / only the list), one paste box that
