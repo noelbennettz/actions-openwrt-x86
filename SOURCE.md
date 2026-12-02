@@ -1,11 +1,11 @@
 # Source of a published firmware image
 
-The repository itself — the workflows, `.diffconfig`, `diy-part1.sh`,
-`diy-part2.sh` and the `files/` overlay — is MIT (see [LICENSE](LICENSE)) and is
-the complete build recipe. The **firmware inside each release is GPL-2.0 and
-friends**: the OpenWrt build system, the kernel and the packages keep their
-upstream licences. Nothing in it is closed, and every release states where its
-source is:
+The repository itself — the workflows, `.diffconfig`, `.diffconfig.awg`,
+`diy-part1.sh`, `diy-part2.sh` and the `files/` overlay — is MIT (see
+[LICENSE](LICENSE)) and is the complete build recipe. The **firmware inside each
+release is GPL-2.0 and friends**: the OpenWrt build system, the kernel and the
+packages keep their upstream licences. Nothing in it is closed, and every release
+states where its source is:
 
 1. `SOURCES.txt`, attached to every release, pins the exact commit of OpenWrt and
    of each feed the image was built from. One line per repository —

@@ -145,7 +145,14 @@ jobs:
         HEADS=$(awk -F'\t' '{ printf "%s=%s ", $1, substr($2, 1, 12) }' .commitHash_All)
         echo "heads: $HEADS"
 
-        tag=$(gh api "repos/$GH_REPO/releases?per_page=1" --jq '.[0].tag_name // empty' || true)
+        # Compare against the newest DEFAULT release, never an '_awg' one. The
+        # AmneziaWG variant is built without the Passwall feeds, so its
+        # SOURCES.txt has no passwall_packages / passwall_luci line; every one of
+        # them would look "not recorded" and force a build on every run. The
+        # dispatch below always builds 'default', so 'default' is also the
+        # release this check is about.
+        tag=$(gh api "repos/$GH_REPO/releases?per_page=20" \
+                --jq '[.[] | .tag_name | select(endswith("_awg") | not)][0] // empty' || true)
         if [ -z "$tag" ]; then
           echo "changed=true" >> "$GITHUB_OUTPUT"
           echo "no release exists yet, so there is nothing to compare against: build once"

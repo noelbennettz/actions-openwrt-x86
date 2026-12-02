@@ -10,11 +10,13 @@
 #               workflows, shellcheck on the repo scripts, every YAML parses,
 #               every action pinned by commit SHA, and 'git diff --check' for
 #               whitespace and conflict markers
-#   config      .diffconfig is well formed and every kmod-* package it selects
-#               is still defined by the pinned upstream branch
-#   config-dry  the real dry run: clone OpenWrt, update and install every feed,
-#               run 'make defconfig' and verify that each requested symbol
-#               survived. Minutes, not the two hours of a firmware build.
+#   config      both firmware configs (.diffconfig, .diffconfig.awg) are well
+#               formed and every kmod-* package they select is still defined by
+#               the pinned upstream branch
+#   config-dry  the real dry run, once per variant: clone OpenWrt, update and
+#               install the feeds that variant needs, run 'make defconfig' and
+#               verify that each requested symbol survived. Minutes, not the two
+#               hours of a firmware build.
 #
 # The two-hour firmware build is NOT part of this workflow: it stays manual
 # (Actions -> Build OpenWrt) plus the repository_dispatch from the update
@@ -101,7 +103,14 @@ jobs:
       run: actionlint -color
 
     - name: shellcheck
-      run: shellcheck -x scripts/*.sh ./*.sh
+      run: |
+        set -euo pipefail
+        mapfile -t files < <(
+          find scripts -name '*.sh'
+          find . -maxdepth 1 -name '*.sh'
+          find packages -name '*.sh' 2>/dev/null || true
+        )
+        shellcheck -x "${files[@]}"
 
     - name: Every YAML file parses
       run: |
@@ -179,13 +188,34 @@ jobs:
           -b "$OPENWRT_BRANCH" https://github.com/openwrt/openwrt "$RUNNER_TEMP/openwrt"
         git -C "$RUNNER_TEMP/openwrt" sparse-checkout set package/kernel target/linux
 
-    - name: Validate .diffconfig against that metadata
-      run: scripts/validate-diffconfig.sh --upstream "$RUNNER_TEMP/openwrt"
+    - name: Validate both firmware configs against that metadata
+      run: |
+        set -euo pipefail
+        # One repository, two firmwares: neither config may rot unnoticed. The
+        # kmod cross-check is the expensive part (it greps the same tree), so
+        # both runs share the checkout fetched above.
+        for cfg in .diffconfig .diffconfig.awg; do
+          scripts/validate-diffconfig.sh --diffconfig "$cfg" --upstream "$RUNNER_TEMP/openwrt"
+        done
 
   config-dry:
     name: Config and feeds dry validation (make defconfig, no compile)
     runs-on: ubuntu-24.04
     timeout-minutes: 45
+    # One run per firmware. Both are cheap next to a real build and a config
+    # that nobody dry-runs is a config that rots silently.
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+        - variant: default
+          diffconfig: .diffconfig
+        - variant: amneziawg
+          diffconfig: .diffconfig.awg
+    env:
+      # Read by diy-part1.sh (which feeds to add) and diy-part2.sh (the
+      # /etc/awg-variant marker and the menu cleanup).
+      VARIANT: ${{ matrix.variant }}
     steps:
     - name: Checkout
       uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -204,7 +234,9 @@ jobs:
         git clone --quiet --depth=1 --filter=blob:none \
           -b "$OPENWRT_BRANCH" https://github.com/openwrt/openwrt openwrt
         cd openwrt
-        bash ../diy-part1.sh          # adds the two Passwall feeds
+        # Adds the Passwall feeds for the default variant, the AmneziaWG feed for
+        # the amneziawg variant; VARIANT is in the job env.
+        bash ../diy-part1.sh
         ./scripts/feeds update -a
         ./scripts/feeds install -a
 
@@ -212,14 +244,14 @@ jobs:
       run: |
         set -euo pipefail
         cd openwrt
-        cp ../.diffconfig .config
+        cp "../${{ matrix.diffconfig }}" .config
         if [ -d ../files ]; then cp -a ../files .; fi
         bash ../diy-part2.sh
         make defconfig
         grep -c '^CONFIG_' .config
 
     - name: Every requested symbol survived
-      run: scripts/check-defconfig.sh openwrt/.config .diffconfig
+      run: scripts/check-defconfig.sh openwrt/.config "${{ matrix.diffconfig }}"
 
   # The end of the run: 'always()' runs this after the checks whatever their
   # outcome, so the three-newest rule also holds for a red pull request.

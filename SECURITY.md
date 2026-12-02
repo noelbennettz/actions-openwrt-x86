@@ -7,9 +7,9 @@ Hysteria 2 binaries all come from the official `openwrt/openwrt` branch
 its own upstream: this repository pins the commits and builds them, it does not
 patch them.
 
-What is maintained here is the build: `.diffconfig`, the two edits
-`diy-part2.sh` makes, the workflow that compiles and boot-tests the image, the
-artefacts it publishes, and the documentation. A report belongs here when the
+What is maintained here is the build: `.diffconfig`, `.diffconfig.awg`, the two
+edits `diy-part2.sh` makes, the workflow that compiles and boot-tests the image,
+the artefacts it publishes, and the documentation. A report belongs here when the
 image differs from what this repository says it does.
 
 ## Reporting a vulnerability

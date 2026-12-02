@@ -88,4 +88,46 @@ if [ "$HIDE_UNUSABLE_PROTOS" = "1" ] && [ -d "$PPPO_PROTO_DIR" ]; then
   done
 fi
 
+# ---------------------------------------------------------------------------
+# AmneziaWG variant: mark the image and collapse the duplicate UI entry
+# ---------------------------------------------------------------------------
+# Only the AmneziaWG variant does anything here; the default variant must stay
+# byte-for-byte what it was, so 'absence of /etc/awg-variant' means default.
+#
+# luci-proto-amneziawg ships its own top-level menu entry
+# (admin/status/amneziawg) with an interface list and a status page. That is the
+# same job as luci-app-awg-split, and two pages for one thing is exactly what
+# this firmware is trying not to do, so the menu entry is dropped. Only the menu
+# JSON is removed: the protocol module, its form and the conf importer stay, and
+# an interface can still be edited through Network -> Interfaces.
+if [ "${VARIANT:-default}" = 'amneziawg' ]; then
+  # The UI comes from the awgsplit feed added in diy-part1.sh; the firmware
+  # repository does not vendor it any more. 'feeds install' has already run at
+  # this point, so a missing directory means the feed line or the clone failed -
+  # say so here instead of letting make defconfig drop the package silently.
+  if [ ! -f feeds/awgsplit/luci-app-awg-split/Makefile ]; then
+    echo "diy-part2: ERROR - the awgsplit feed is not installed (feeds/awgsplit/luci-app-awg-split missing)" >&2
+    exit 1
+  fi
+  echo "diy-part2: one-page UI is provided by the awgsplit feed"
+
+  mkdir -p files/etc
+  printf 'amneziawg\n' > files/etc/awg-variant
+  echo "diy-part2: wrote /etc/awg-variant"
+
+  removed=0
+  for f in feeds/*/luci-proto-amneziawg/root/usr/share/luci/menu.d/luci-proto-amneziawg.json; do
+    [ -f "$f" ] || continue
+    rm -f "$f"
+    removed=$((removed + 1))
+    echo "diy-part2: dropped the duplicate menu entry $f"
+  done
+  if [ "$removed" -eq 0 ]; then
+    # Not fatal: if the package layout changes, check-defconfig.sh reports the
+    # missing package first and that is the clearer error. This line exists so
+    # the log never claims something was hidden when nothing was.
+    echo "diy-part2: note - no luci-proto-amneziawg menu JSON found (layout changed?)"
+  fi
+fi
+
 exit 0

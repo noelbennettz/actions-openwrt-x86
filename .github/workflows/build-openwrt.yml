@@ -31,6 +31,19 @@ on:
         description: 'Feed pins as name=sha pairs, space separated (empty = feed branch heads)'
         required: false
         default: ''
+      variant:
+        # Two mutually exclusive firmwares from one repository:
+        #   default    Passwall (sing-box + Hysteria 2 + Geoview), as before
+        #   amneziawg  AmneziaWG 3.1 + pbr and no Passwall at all
+        # A repository_dispatch (the update checker) has no inputs and therefore
+        # always builds 'default'; it must never silently change what it ships.
+        description: 'Firmware variant'
+        type: choice
+        options:
+        - default
+        - amneziawg
+        required: false
+        default: default
 
 env:
   REPO_URL: https://github.com/openwrt/openwrt
@@ -38,7 +51,9 @@ env:
   # the current passwall packages need it (sing-box >= 1.25.5, hysteria >= 1.26,
   # geoview >= 1.25). The 24.10 branch only ships Go 1.23 and cannot build them.
   REPO_BRANCH: openwrt-25.12
-  CONFIG_FILE: .diffconfig
+  # CONFIG_FILE and VARIANT are set per job, not here: the 'inputs' context is
+  # only guaranteed inside a job (the release job must not see a stale
+  # CONFIG_FILE either).
   DIY_P1_SH: diy-part1.sh
   DIY_P2_SH: diy-part2.sh
   TZ: Asia/Shanghai
@@ -66,6 +81,14 @@ jobs:
 
   build:
     runs-on: ubuntu-24.04
+    # The variant picks both the feed set (diy-part1.sh) and the configuration
+    # file. 'inputs' is reliable at job level; a repository_dispatch has no
+    # inputs, so the expression falls back to 'default' - the firmware this
+    # repository has always published.
+    env:
+      VARIANT: ${{ inputs.variant || 'default' }}
+      CONFIG_FILE: ${{ (inputs.variant || 'default') == 'amneziawg' && '.diffconfig.awg' || '.diffconfig' }}
+
     # The build itself only reads the repository. Writing to it happens in the
     # release and prune jobs below, so a compromised build step cannot create,
     # delete or overwrite anything.
@@ -157,7 +180,7 @@ jobs:
     - name: Set dl cache key
       id: dlcache
       run: |
-        key="openwrt-dl-${{ hashFiles('main-repo/.diffconfig') }}"
+        key="openwrt-dl-${{ hashFiles('main-repo/.diffconfig', 'main-repo/.diffconfig.awg') }}"
         echo "DL_CACHE_KEY=$key" >> "$GITHUB_ENV"
         # The prune job needs this to know which dl cache to keep.
         echo "key=$key" >> "$GITHUB_OUTPUT"
@@ -508,7 +531,14 @@ jobs:
       if: steps.compile.outputs.status == 'success' && !cancelled()
       run: |
         touch release.txt
-        echo "release_tag=OpenWrt_${REPO_BRANCH}_$(date +%Y%m%d%H%M)" >> "$GITHUB_OUTPUT"
+        # The tag carries the variant so the two firmwares stay distinguishable
+        # in the tag list; 'default' keeps the historical format, so existing
+        # links, the update checker and the prune scripts see no change.
+        case "$VARIANT" in
+          amneziawg) suffix='_awg' ;;
+          *)         suffix='' ;;
+        esac
+        echo "release_tag=OpenWrt_${REPO_BRANCH}_$(date +%Y%m%d%H%M)${suffix}" >> "$GITHUB_OUTPUT"
         # 'git log --pretty=format:' writes no trailing newline, so each non-empty
         # block is followed by a blank line; empty feeds are skipped entirely, which
         # keeps release.txt empty when nothing changed in the last 24 hours.
@@ -529,6 +559,12 @@ jobs:
 
         test ! -s release.txt && echo "* The source code is not updated." >> release.txt
         sed -i '1i ## Firmware Update Log' release.txt
+        # The two variants ship the same file names, so the notes are the only
+        # place the release itself can say which engine is inside. Inserted last,
+        # which makes it line 1 ahead of the '## Firmware Update Log' heading.
+        if [ "$VARIANT" != 'default' ]; then
+          sed -i "1i Variant: ${VARIANT} - AmneziaWG 3.1 (kmod 3.1.20260906, tools 3.1.20260812), pbr 1.2.2" release.txt
+        fi
         # GPL-2.0: attach the source offer to the release notes. SOURCES.txt is
         # written by the 'Record source revisions' step and copied next to the
         # image, so the revisions travel with the firmware. Written with printf
@@ -539,7 +575,8 @@ jobs:
           printf '\n## Source\n\n'
           printf 'OpenWrt %s plus the feeds pinned in SOURCES.txt (attached);\n' \
             "$REPO_BRANCH"
-          printf 'build configuration: .diffconfig in the repository at %s\n' \
+          printf 'build configuration: %s in the repository at %s\n' \
+            "$CONFIG_FILE" \
             "https://github.com/$GITHUB_REPOSITORY/tree/$GITHUB_SHA"
           printf '\n### Reproducing this build\n\n'
           printf 'Run **Build OpenWrt** with these two inputs (SOURCES.txt carries\n'

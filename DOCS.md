@@ -34,8 +34,8 @@ in the image, how it is built, and how the repository is run.
 | Source | official `openwrt/openwrt`, branch `openwrt-25.12`, kernel 6.12 |
 | Target | `x86/64` device `generic`, 16 MB kernel partition, 1024 MB rootfs |
 | Package manager | **apk**: 25.12 ships `package/system/apk`; LuCI's "Software" page and Passwall work with it, a plug-in script that calls `opkg` does not |
-| Config | `.diffconfig` only — no patch files and no private packages. The only edits to upstream sources are in `diy-part2.sh`: three `sed` expressions on `target/linux/x86/image/Makefile` for the serial console, and the deletion of `pptp.js` and `pppoa.js` from `feeds/luci/protocols/luci-proto-ppp/htdocs/luci-static/resources/protocol/` |
-| Feeds | official `feeds.conf.default` (packages / luci / routing / telephony / video) with the two Passwall feeds prepended by `diy-part1.sh` |
+| Config | `.diffconfig` (the `default` firmware) and `.diffconfig.awg` (the `amneziawg` firmware) — no patch files and no private packages. Either config alone is complete; the build workflow picks one with its `variant` input. The only edits to upstream sources are in `diy-part2.sh`: three `sed` expressions on `target/linux/x86/image/Makefile` for the serial console, and the deletion of `pptp.js` and `pppoa.js` from `feeds/luci/protocols/luci-proto-ppp/htdocs/luci-static/resources/protocol/` (plus, for the `amneziawg` variant only, the menu JSON of `luci-proto-amneziawg`) |
+| Feeds | official `feeds.conf.default` (packages / luci / routing / telephony / video) plus, per variant, what `diy-part1.sh` adds: the two Passwall feeds prepended for `default`, the `awg-openwrt` feed appended for `amneziawg` |
 | LuCI | the official `luci` collection (status / system / network / firewall / package manager), HTTPS via `luci-ssl` (self-signed), UPnP IGD via `luci-app-upnp` + `miniupnpd-nftables` |
 | Themes | `luci-theme-material` (default), `luci-theme-openwrt-2020`, `luci-theme-bootstrap` |
 | Languages | ar, en, es, fr, ru, zh-cn, zh-tw |
@@ -69,8 +69,9 @@ config change.
 
 89 wired driver packages (69 Ethernet controllers plus 20 Ethernet PHYs) and the
 three virtual NICs `vmxnet3`, `amazon-ena` and `amd-xgbe` in the same table: 92
-`kmod-*` driver packages in `.diffconfig`, counted per driver package, not per
-chip.
+`kmod-*` driver packages in both `.diffconfig` and `.diffconfig.awg` (the driver
+set is one of the things the two variants share byte for byte), counted per
+driver package, not per chip.
 
 | Vendor | Drivers | Count |
 | --- | --- | --- |
@@ -88,7 +89,7 @@ chip.
 | Virtual / cloud | `vmxnet3` `amazon-ena` `amd-xgbe` | 3 |
 | PHY | `phy-realtek` `phy-marvell` `phy-marvell-10g` `phy-broadcom` `phy-aquantia` `phy-micrel` `phy-motorcomm` `phy-microchip` `phy-smsc` `phy-vitesse` `phy-amd` `phy-aeonsemi-as21xxx` `phy-airoha-en8811h` `phy-ax88796b` `phy-bcm7xxx` `phy-bcm84881` `phy-intel-xway` `phy-maxlinear` `phy-qca83xx` `phy-rtl8261n` | 20 |
 
-Every name in the table appears in `.diffconfig` as
+Every name in the table appears in `.diffconfig` and `.diffconfig.awg` as
 `CONFIG_PACKAGE_kmod-<name>=y`, with the USB row spelled `kmod-usb-net-<name>`.
 The package definitions come from the OpenWrt tree, not from a feed:
 `package/kernel/linux/modules/netdevices.mk` and `.../usb.mk`, plus
@@ -125,9 +126,9 @@ Notes:
 Nine server and cloud adapters have no `kmod-*` package anywhere in the official
 `openwrt-25.12` tree — `package/kernel/linux/modules/*.mk` does not define a
 `KernelPackage/` for any of them (checked by `scripts/validate-diffconfig.sh`,
-which fails the pull request if a `CONFIG_PACKAGE_kmod-*` in `.diffconfig` has no
-upstream definition). They are therefore not built, and the image still builds:
-nothing in `.diffconfig` asks for them.
+which fails the pull request if a `CONFIG_PACKAGE_kmod-*` in either `.diffconfig`
+or `.diffconfig.awg` has no upstream definition). They are therefore not built,
+and both images still build: neither config asks for them.
 
 | Driver | Hardware | What to use instead |
 | --- | --- | --- |
@@ -146,9 +147,9 @@ unanswered prompt rather than produce a bigger image.
 
 If you do need one, add it in your own fork: a `KernelPackage` with
 `KCONFIG:=CONFIG_<DRIVER>` plus an explicit `config CONFIG_<DEP>` answer in the
-package, then `CONFIG_PACKAGE_kmod-<driver>=y` in `.diffconfig` — and expect
-`scripts/validate-diffconfig.sh` to object until the package exists in the tree
-it cross-checks, which is the point of the gate.
+package, then `CONFIG_PACKAGE_kmod-<driver>=y` in `.diffconfig` and
+`.diffconfig.awg` — and expect `scripts/validate-diffconfig.sh` to object until
+the package exists in the tree it cross-checks, which is the point of the gate.
 
 ## Virtual machines and cloud guests
 
@@ -203,7 +204,7 @@ package registers both handlers, but the plug-ins behind them —
 `package/network/services/ppp/Makefile` — are not selected, so both entries would
 appear in the dialog and then fail.
 
-`ppp` and `ppp-mod-pppoe` themselves are not named in `.diffconfig`: they arrive
+`ppp` and `ppp-mod-pppoe` themselves are not named in either config: they arrive
 through the `router` default package set (`DEVICE_TYPE?=router` in
 `include/target.mk`, which also brings `dnsmasq`, `firewall4`, `nftables`,
 `odhcp6c` and `odhcpd-ipv6only`; `dnsmasq-full` replaces `dnsmasq`).
@@ -297,7 +298,12 @@ through the classic tools:
 `CONFIG_PACKAGE_iptables-mod-lua=y` when a plug-in needs the Lua PacketScript
 match.
 
-## Passwall, sing-box and Hysteria 2
+## Passwall, sing-box and Hysteria 2 (`default` firmware only)
+
+This section describes the `default` variant. The `amneziawg` variant has none of
+it — no Passwall, no sing-box, no Hysteria 2, no Geoview, no feeds from the
+Passwall organisation — see [AmneziaWG 3.1](#amneziawg-31-amneziawg-firmware-only)
+below.
 
 `diy-part1.sh` prepends two feeds from the **Openwrt-Passwall organisation** (the
 old `xiaorouji` URLs return 404):
@@ -331,6 +337,70 @@ automatically, and the required `dnsmasq-full` / `ip-full` /
 `kmod-nft-tproxy` / `kmod-nft-socket` packages are part of the base config.
 LuCI entry point: **Services → Passwall**.
 
+## AmneziaWG 3.1 (`amneziawg` firmware only)
+
+Selected with the `variant` input of the build workflow; configuration in
+`.diffconfig.awg`. The rule that shapes the whole variant is *one split-routing
+engine per image*: this firmware has pbr and no Passwall, the other has Passwall
+and no AmneziaWG, and neither clones the other's feed. Moving between them means
+`sysupgrade -n` — keeping settings would carry UCI sections of a package that is
+not in the new image.
+
+| Piece | What it is |
+| --- | --- |
+| `kmod-amneziawg` | the 3.1 kernel module. Built into the image, so it is pinned to the kernel: an AmneziaWG update is a new firmware, not a package upgrade |
+| `amneziawg-tools` | `awg` plus the netifd handler `/lib/netifd/proto/amneziawg.sh`, which exposes every 3.1 option (`awg_header_protection_key`, `awg_random_trailers`, `awg_disable_cookies`, `awg_i1`–`awg_i5`, the rekey/keepalive timings, `awg_max_handshake_attempts`) as UCI |
+| `luci-proto-amneziawg` | the interface/peer form, the 3.1 parameter editor and the `vpn://` / `.conf` importer. Its own menu entry (`admin/status/amneziawg`) is removed by `diy-part2.sh` — an interface is still editable through **Network → Interfaces** |
+| `pbr` | the only split-routing engine: policy rules with `src_addr` / `dest_addr` accept IPv4, IPv6 and domain names in the same list, grouped into nft sets by type. `luci-app-pbr` is deliberately **not** installed |
+| `dnsmasq_full_nftset` | what makes domain rules work: dnsmasq resolves a name and fills the nft set pbr matches on. Written out explicitly because pbr refuses to start without it (`errorResolverNotSupported`) |
+| `/etc/awg-variant` | contains `amneziawg`; its absence means `default`. Also carried by the release tag, which gets an `_awg` suffix |
+
+The default `route_allowed_ips=0` is kept on purpose: the tunnel must not take
+over the main routing table, so policy (and failover) is decided in one place by
+pbr instead of being half in the peer config and half in the rules.
+
+### Measured, not assumed
+
+On 2026-12-02 this was verified with the stock 25.12.5 x86_64 image plus the
+prebuilt apks, in a 1 GB virtual machine, against a real `vpn://` endpoint:
+`kmod-amneziawg 6.12.94.3.1.20260906-r1` loaded on kernel 6.12.94
+(`AmneziaWG 3.1.20260812 loaded`), `awg --version` reported `v3.1.20260812`, all
+3.1 parameters came back verbatim from `awg showconf`, the handshake completed in
+under a minute, and traffic crossed the tunnel (icmp 3/3, 330–420 ms, non-zero
+`transfer` counters both ways). Two behaviours found that way are documented
+above the user's reach: `awg setconf` rejects `Address` and `MTU` (wg-quick keys,
+set separately by the netifd handler), and a rejected configuration makes netifd
+retry every 5 seconds indefinitely while `ubus call network.interface.<name>
+status` only reports `errors[0].code` — the actual reason is in `logread`.
+
+### Status
+
+The one-page UI (**Network → AmneziaWG**) comes from the `awgsplit` feed
+([luci-app-awg-split](https://github.com/noelbennettz/luci-app-awg-split)), added
+by `diy-part1.sh` for this variant only:
+
+- **Connection**: paste a `vpn://` link or an AmneziaWG `.conf`, press Add, and
+  the interface plus its peer are created and brought up, with live state
+  ("Connected · last success 12 seconds ago"), traffic counters, a Details fold
+  and Remove. Nothing is typed into a protocol form, and nothing is called
+  "handshake" or "proto" on screen.
+- **Split routing**: two modes (all traffic / only the list), one paste box that
+  takes IPv4 and IPv6 addresses and networks, `#` comments, and mixed separators,
+  and an Apply that writes the pbr policy. Unreadable lines — including domain
+  names — are reported with their line number and left out; the rest is still
+  applied. Routing is by address only: pbr turns the list into inline nft rules,
+  so nothing depends on DNS and no resolver is hijacked.
+- **Failover**: the egress order is a list; a procd watchdog (`failover.sh`)
+  keeps the policy pointed at the first tunnel whose handshake is fresh, switches
+  only after two dead rounds, comes back only after `recover_after` seconds, and
+  on total loss either lets traffic use the WAN (`fail_open`) or keeps the listed
+  destinations blocked.
+
+The page is translated to Simplified Chinese (`po/zh_Hans/`, installed as
+`luci-i18n-awg-split-zh-cn`) and follows the LuCI language setting; the strings
+are the source English ones, so any other language can be added the same way.
+
+
 ## Languages
 
 Seven languages are available: **Arabic (`ar`), English (source language, needs
@@ -338,7 +408,7 @@ no package), French (`fr`), Russian (`ru`), Spanish (`es`) and Simplified
 Chinese (`zh_Hans` / `zh-cn`)** — the six official languages of the United
 Nations — plus **Traditional Chinese (`zh_Hant` / `zh-tw`)**.
 
-`.diffconfig` sets `CONFIG_LUCI_LANG_{ar,es,fr,ru,zh_Hans,zh_Hant}`. In `luci.mk`
+Both configs set `CONFIG_LUCI_LANG_{ar,es,fr,ru,zh_Hans,zh_Hant}`. In `luci.mk`
 every translation package is declared as
 `DEFAULT:=LUCI_LANG_<lang>||(ALL&&m)`, and kconfig only honours that default
 when the parent component is selected as well, so exactly the components that
@@ -397,10 +467,11 @@ tagged `OpenWrt_openwrt-25.12_<YYYYMMDDHHMM>` (both stamps are Shanghai local
 time). The assets are the contents of `openwrt/bin/targets/x86/64/` without its
 `packages/` subdirectory, plus `SOURCES.txt` and `REPRODUCE.txt`. The release
 notes carry the `git log --since=24.hour` of `openwrt` and of every feed the run
-cloned (`feeds/*/.git`: `packages`, `luci`, `routing`, `telephony`, `video` and
-the two Passwall feeds — a feed is a depth-1 clone, so it contributes its head
-commit only), then a `## Source` section with the branch and the `.diffconfig`
-commit.
+cloned (`feeds/*/.git`: `packages`, `luci`, `routing`, `telephony`, `video` plus
+the feeds that variant adds — Passwall's two, or `awg_openwrt`; a feed is a
+depth-1 clone, so it contributes its head commit only), then a `## Source`
+section with the branch and the configuration file of that variant
+(`.diffconfig` or `.diffconfig.awg`).
 
 Four extra files are generated before the upload, so they are in both the
 artefact and the release:
@@ -518,13 +589,17 @@ Two triggers, both on the built-in token:
   `workflow_dispatch` and on the **1st and 15th** of every month at 00:00 UTC
   (the old "30th" schedule silently skipped February). It keeps no list of its
   own: it clones the pinned OpenWrt tree, runs `diy-part1.sh` on it so
-  `feeds.conf.default` gets the Passwall feeds as in the build, then clones every
+  `feeds.conf.default` gets the Passwall feeds as in a `default` build, then
+  clones every
   source that file names, at the same URL and branch that `feeds update` uses
   (`openwrt/openwrt`, the official feeds from `git.openwrt.org`, and the two
   `Openwrt-Passwall` feeds — eight today, and a feed upstream adds needs no change
   here). It writes one `name<TAB>full-sha` line per source and compares that with
-  the `SOURCES.txt` of the newest release, i.e. with what the last published build
-  actually compiled. A build is dispatched only if one of them differs, if a
+  the `SOURCES.txt` of the newest **`default`** release, i.e. with what the last
+  published default build actually compiled. An `_awg` release is skipped on
+  purpose: that variant has no Passwall feeds, so two sources would always look
+  "not recorded" and force a build on every run — and a dispatched build is a
+  `default` one anyway. A build is dispatched only if one of them differs, if a
   source is missing from that `SOURCES.txt`, or if there is no release yet. There
   is no "seen this combination" cache any more: it used to skip the comparison,
   and with it the retry of a build whose release had failed.
@@ -534,7 +609,7 @@ to the `dispatch` job), which works because GitHub's "events triggered by
 `GITHUB_TOKEN` do not create new workflow runs" rule does **not** apply to
 `repository_dispatch` and `workflow_dispatch`. No PAT, no secret, nothing to
 rotate — a fork is ready as it is. The build job runs on `ubuntu-24.04` and
-reuses two caches: `openwrt/dl` (key `openwrt-dl-<hash of .diffconfig>`) and the
+reuses two caches: `openwrt/dl` (key `openwrt-dl-<hash of both configs>`) and the
 ccache/staging tree kept by `klever1988/cachewrtbuild`.
 
 ### Permissions
@@ -564,7 +639,7 @@ All of this is automatic, and all of it is deliberate:
 | Object | Policy | Enforced by |
 | --- | --- | --- |
 | ccache caches (`cache-openwrt*`) | all but the newest deleted after every successful build | `prune` job |
-| `openwrt-dl-*` caches | only the one for the current `.diffconfig` hash is kept | `prune` job |
+| `openwrt-dl-*` caches | only the one for the current hash of both configs is kept | `prune` job |
 | workflow runs | newest three per workflow, enforced at the start **and** at the end of every workflow | `prune-runs-before` / `prune-runs-after` jobs, `scripts/prune-runs.sh 3` |
 | artifacts | deleted after 30 days, plus every artifact of a deleted run | `scripts/prune-artifacts.sh 30` |
 | releases | newest five kept by the build; the checker also drops anything older than 60 days with fewer than two downloads | `prune` job, `Update Checker` housekeeping |
@@ -613,20 +688,28 @@ timestamps inside the archive can differ — but it is built from the same sourc
 ```sh
 git clone https://github.com/openwrt/openwrt -b openwrt-25.12 openwrt
 cd openwrt
-cp /path/to/this/repository/.diffconfig .config   # the .diffconfig of this repo
+# Pick the variant first: VARIANT decides which feeds diy-part1.sh adds and what
+# diy-part2.sh does, so it has to be set for every local build as well.
+export VARIANT=default          # or: export VARIANT=amneziawg
+cp /path/to/this/repository/.diffconfig .config   # .diffconfig.awg for amneziawg
+bash /path/to/this/repository/diy-part1.sh
+./scripts/feeds update -a && ./scripts/feeds install -a
+cp -a /path/to/this/repository/files .            # the repository's overlay
+bash /path/to/this/repository/diy-part2.sh
 make defconfig && make download -j"$(nproc)" && make -j"$(nproc)"
 ```
 
-The `files/` overlay and the two `diy-part*.sh` hooks have to be applied in the
-same order as the workflow does if the result is to match the CI image: `diy-part1.sh`
-before `./scripts/feeds update -a`, `diy-part2.sh` after `./scripts/feeds install -a`.
-On Ubuntu the kernel Kconfig step needs `gawk` (`mawk` has no `asort`), so
-`sudo apt install gawk flex bison` before the first `make`; the workflow installs
-the same packages.
+This is the same order the workflow uses — `diy-part1.sh` before
+`./scripts/feeds update -a`, the `files/` overlay and `diy-part2.sh` after
+`./scripts/feeds install -a`, `make defconfig` last — so a local image matches
+the CI one. On Ubuntu the kernel Kconfig step needs `gawk` (`mawk` has no
+`asort`), so `sudo apt install gawk flex bison` before the first `make`; the
+workflow installs the same packages.
 
-**Changing `.diffconfig`** — the kernel Kconfig step fails on any *visible,
-unanswered* prompt (`FAIL_ON_UNCONFIGURED=1`), and `default y` does not count as
-an answer. The cheap checks first, in a local `openwrt-25.12` checkout:
+**Changing a config** (`default` or `amneziawg`) — the kernel Kconfig step fails
+on any *visible, unanswered* prompt (`FAIL_ON_UNCONFIGURED=1`), and `default y`
+does not count as an answer. The cheap checks first, in a local `openwrt-25.12`
+checkout:
 
 ```sh
 cp /path/to/this/repository/.diffconfig .config
@@ -655,8 +738,9 @@ hides exactly the prompt that breaks CI.
 
 | File | Description |
 | --- | --- |
-| `.diffconfig` | Target and package configuration (copied to `openwrt/.config`) |
-| `diy-part1.sh` | Hook before `feeds update`: adds the two Passwall feeds |
+| `.diffconfig` | Target and package configuration of the `default` firmware (copied to `openwrt/.config`) |
+| `.diffconfig.awg` | The same for the `amneziawg` firmware: AmneziaWG 3.1 + pbr, no Passwall |
+| `diy-part1.sh` | Hook before `feeds update`: adds the feeds of the selected variant (Passwall's two, or `awg_openwrt`) |
 | `diy-part2.sh` | Hook after `feeds install`: serial console fix, removes unusable protocol UI modules |
 | `files/` | Files copied into the image (`etc/uci-defaults/50-luci-theme` theme default, `etc/sysctl.d/20-ipv6-accept-ra.conf` IPv6 sysctl) |
 | `.github/workflows/validate.yml` | Validation on pull requests and `main`: lint, config check, `make defconfig` dry run (no compile) |
@@ -664,7 +748,7 @@ hides exactly the prompt that breaks CI.
 | `.github/workflows/update-checker.yml` | Twice-monthly upstream check, dispatch, release pruning |
 | `.github/workflows/smoke-qemu.yml` | Boots a published image in QEMU and probes LuCI |
 | `.github/dependabot.yml` | Weekly PRs that move the pinned action SHAs to the next release |
-| `scripts/validate-diffconfig.sh` | Static check of `.diffconfig` (syntax, duplicates, kmod names vs upstream) |
+| `scripts/validate-diffconfig.sh` | Static check of a config file (syntax, duplicates, kmod names vs upstream); `config` runs it on both |
 | `scripts/check-defconfig.sh` | Verifies every requested symbol survived `make defconfig` |
 | `scripts/image-inventory.sh` | Writes `PACKAGES.txt` and `NOTICES.txt` from the build tree |
 | `scripts/prune-runs.sh` | Keeps the newest N runs of the running workflow |
@@ -690,8 +774,8 @@ weekly) and takes minutes, not hours:
 | Job | Checks |
 | --- | --- |
 | `lint` | `actionlint` on the workflows (it runs `shellcheck` on every `run:` block), `shellcheck` on `scripts/*.sh` and the hooks, every YAML parses, every action is pinned to a 40-character SHA, `git diff --check` plus a conflict-marker scan |
-| `config` | `.diffconfig` syntax and duplicate symbols, the target/device selection, the Passwall feed lines in `diy-part1.sh`, and every `kmod-*` package against the `KernelPackage/…` definitions of the pinned `openwrt-25.12` tree |
-| `config-dry` | clone OpenWrt, add the feeds, `feeds update -a`, `feeds install -a`, `diy-part2.sh`, `make defconfig`, then `scripts/check-defconfig.sh` — every symbol `.diffconfig` asks for has to survive |
+| `config` | syntax and duplicate symbols of both `.diffconfig` and `.diffconfig.awg`, the target/device selection, the Passwall feed lines in `diy-part1.sh`, and every `kmod-*` package against the `KernelPackage/…` definitions of the pinned `openwrt-25.12` tree |
+| `config-dry` | runs once per variant (`matrix`): clone OpenWrt, add that variant's feeds, `feeds update -a`, `feeds install -a`, `diy-part2.sh`, `make defconfig`, then `scripts/check-defconfig.sh` — every symbol the config asks for has to survive |
 
 Nothing in that workflow compiles a package, publishes an artefact or touches a
 release; it runs with `contents: read`. The firmware build stays manual
@@ -783,8 +867,11 @@ works as it is.
 
 Either flash the newer image with "Keep settings" on, or let `Update Checker`
 build it and download it from Releases. The build is reproducible from the same
-`.diffconfig`, so an update changes the upstream sources and the Passwall
-packages, not the local configuration.
+config file (`.diffconfig`, or `.diffconfig.awg` for the AmneziaWG firmware), so
+an update changes the upstream sources and the packages of that variant, not the
+local configuration. Switching **variant** is the one case where settings must
+not be kept: `sysupgrade -n`, because the other image does not carry the
+packages those UCI sections belong to.
 
 ### How do I change the default theme or language?
 
@@ -807,7 +894,8 @@ the update path here.
 
 ### How do I add a package?
 
-Add the `CONFIG_PACKAGE_<name>=y` line to `.diffconfig`, run the Kconfig checks
+Add the `CONFIG_PACKAGE_<name>=y` line to `.diffconfig` and `.diffconfig.awg` (or
+to only one, when it is meant for one variant), run the Kconfig checks
 above, and trigger a build. A package from a new feed needs a `src-git` line in
 `diy-part1.sh` (or in `feeds.conf.default`), plus `make prepare-tmpinfo` locally
 if you want to validate before pushing.
