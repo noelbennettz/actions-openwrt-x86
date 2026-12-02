@@ -118,8 +118,29 @@ fi
 
 if [ -n "$upstream" ]; then
   [ -d "$upstream/package/kernel" ] || { echo "::error::--upstream '$upstream' has no package/kernel"; exit 1; }
+
+  # Some kmod-* packages come from a feed, not from the upstream tree, so the
+  # KernelPackage/ lookup below cannot see them. They are listed here with the
+  # feed that provides them; the check then becomes "the recipe must add that
+  # feed", which is the failure that actually breaks a build.
+  feed_kmods='amneziawg=awg_openwrt'
+
   for k in "${kmods[@]}"; do
     name=${k#kmod-}
+    skip=''
+    for pair in $feed_kmods; do
+      if [ "${pair%%=*}" = "$name" ]; then
+        feed=${pair#*=}
+        if grep -qF "$feed" "$repo_root/diy-part1.sh"; then
+          skip=1
+          echo "skipped kmod-$name (provided by the $feed feed)"
+        else
+          err "CONFIG_PACKAGE_$k is set but diy-part1.sh does not add the '$feed' feed that provides it"
+        fi
+        break
+      fi
+    done
+    [ -n "$skip" ] && continue
     grep -rqsE "KernelPackage/${name}([[:space:]]|$)" \
       "$upstream/package/kernel" "$upstream/target/linux" \
       || err "CONFIG_PACKAGE_$k is set but upstream does not define KernelPackage/$name"
