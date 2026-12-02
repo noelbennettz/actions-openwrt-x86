@@ -392,8 +392,13 @@ by `diy-part1.sh` for this variant only:
   decides what uses the VPN. Unreadable lines — including domain names — are
   reported with their line number and left out; the rest is still applied.
   Routing is by address only: pbr turns the list into inline nft rules, so
-  nothing depends on DNS and no resolver is hijacked. A `DNS =` line in a pasted
-  file is called out as ignored.
+  nothing depends on DNS and no resolver is hijacked.
+- **DNS**: one global switch, on by default, sends the router's own name
+  lookups to the `DNS =` server of the pasted file, through the connection that
+  is carrying traffic. It follows failover: when no connection has a fresh
+  handshake the resolver goes back to the WAN, so the router stays usable even
+  with the VPN down. A file without a `DNS =` line cannot carry lookups, and the
+  page says so rather than leaving it to be discovered.
 - **Failover**: the egress order is a list; a procd watchdog (`failover.sh`)
   keeps the policy pointed at the first tunnel whose handshake is fresh, switches
   only after two dead rounds, comes back only after `recover_after` seconds, and
