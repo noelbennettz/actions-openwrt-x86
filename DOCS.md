@@ -382,23 +382,29 @@ by `diy-part1.sh` for this variant only:
 - **Connection**: paste a `vpn://` link or an AmneziaWG `.conf`, press Add, and
   the interface plus its peer are created and brought up, with live state
   ("Connected · last success 12 seconds ago"), traffic counters, a Settings fold
-  and Remove. Nothing is typed into a protocol form, and nothing is called
-  "handshake" or "proto" on screen.
+  (display name, boot switch, `.conf` download) and Remove. The first connection
+  starts in all-traffic mode, so the VPN routes something without a second step;
+  a second connection joins the egress order. Nothing is typed into a protocol
+  form, and nothing is called "handshake" or "proto" on screen.
 - **Split routing**: two modes (all traffic / only the list), one paste box that
   takes IPv4 and IPv6 addresses and networks, `#` comments, and mixed separators,
-  and an Apply that writes the pbr policy. Unreadable lines — including domain
-  names — are reported with their line number and left out; the rest is still
-  applied. Routing is by address only: pbr turns the list into inline nft rules,
-  so nothing depends on DNS and no resolver is hijacked.
+  and an Apply that writes the pbr policy. The list, not the file's `AllowedIPs`,
+  decides what uses the VPN. Unreadable lines — including domain names — are
+  reported with their line number and left out; the rest is still applied.
+  Routing is by address only: pbr turns the list into inline nft rules, so
+  nothing depends on DNS and no resolver is hijacked. A `DNS =` line in a pasted
+  file is called out as ignored.
 - **Failover**: the egress order is a list; a procd watchdog (`failover.sh`)
   keeps the policy pointed at the first tunnel whose handshake is fresh, switches
   only after two dead rounds, comes back only after `recover_after` seconds, and
   on total loss either lets traffic use the WAN (`fail_open`) or keeps the listed
-  destinations blocked.
+  destinations blocked. Reordering or changing fail-open applies immediately.
+  The page says "Currently using" only for a tunnel that has answered recently;
+  otherwise it says the destinations are blocked or using the WAN.
 
-The page is translated to Simplified Chinese (`po/zh_Hans/`, installed as
-`luci-i18n-awg-split-zh-cn`) and follows the LuCI language setting; the strings
-are the source English ones, so any other language can be added the same way.
+The page ships six catalogues (`po/ar`, `es`, `fr`, `ru`, `zh_Hans`, `zh_Hant`,
+installed as `luci-i18n-awg-split-ar` and so on) and follows the LuCI language
+setting; English is the source language, so it has no catalogue of its own.
 
 
 ## Languages
