@@ -27,7 +27,7 @@ removal of two LuCI protocol modules whose back end does not exist.
 The `variant` input of the build workflow selects which image is produced. The
 two are mutually exclusive by design — each carries exactly one split-routing
 engine, so two engines can never fight over the same fw4 table — and a
-`repository_dispatch` (the update checker) always builds `default`.
+`repository_dispatch`, which has no inputs, always builds `default`.
 
 - **`default`** — the image documented in [DOCS.md](DOCS.md): Passwall with
   sing-box and Hysteria 2, configuration in [`.diffconfig`](.diffconfig).
@@ -90,7 +90,6 @@ plain writable root without that reset path. On first boot the box answers at
 | [.diffconfig.awg](.diffconfig.awg) | The complete build configuration of the `amneziawg` firmware (AmneziaWG 3.1 + pbr, no Passwall) |
 | [`.github/workflows/build-openwrt.yml`](.github/workflows/build-openwrt.yml) | The build: checkout, feeds, compile, upload, housekeeping |
 | [`.github/workflows/validate.yml`](.github/workflows/validate.yml) | Pull-request checks: lint, `.diffconfig` validation, `make defconfig` dry run (no compile) |
-| [`.github/workflows/update-checker.yml`](.github/workflows/update-checker.yml) | Twice-monthly upstream check that dispatches a build |
 | [`.github/workflows/smoke-qemu.yml`](.github/workflows/smoke-qemu.yml) | Boots a published image in QEMU and checks that LuCI answers |
 
 ## Licence

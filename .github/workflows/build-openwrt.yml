@@ -35,8 +35,8 @@ on:
         # Two mutually exclusive firmwares from one repository:
         #   default    Passwall (sing-box + Hysteria 2 + Geoview), as before
         #   amneziawg  AmneziaWG 3.1 + pbr and no Passwall at all
-        # A repository_dispatch (the update checker) has no inputs and therefore
-        # always builds 'default'; it must never silently change what it ships.
+        # A repository_dispatch has no inputs and therefore always builds
+        # 'default'; it must never silently change what it ships.
         description: 'Firmware variant'
         type: choice
         options:
@@ -533,7 +533,7 @@ jobs:
         touch release.txt
         # The tag carries the variant so the two firmwares stay distinguishable
         # in the tag list; 'default' keeps the historical format, so existing
-        # links, the update checker and the prune scripts see no change.
+        # links and the prune scripts see no change.
         case "$VARIANT" in
           amneziawg) suffix='_awg' ;;
           *)         suffix='' ;;

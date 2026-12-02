@@ -19,9 +19,8 @@
 #               hours of a firmware build.
 #
 # The two-hour firmware build is NOT part of this workflow: it stays manual
-# (Actions -> Build OpenWrt) plus the repository_dispatch from the update
-# checker. Nothing here publishes or deletes anything, so the token only gets
-# contents: read.
+# (Actions -> Build OpenWrt). Nothing here publishes or deletes anything, so the
+# token only gets contents: read.
 #
 name: Validate
 

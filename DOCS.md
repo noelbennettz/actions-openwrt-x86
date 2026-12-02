@@ -576,39 +576,29 @@ manifest instead.
 
 ## Updating and rebuilding
 
-Two triggers, both on the built-in token:
+The build has two triggers, `workflow_dispatch` and `repository_dispatch`, both
+on the built-in token. **`Build OpenWrt`** (`.github/workflows/build-openwrt.yml`)
+builds on demand, with optional `source_commit` and `feed_commit` pins. There is
+no interactive-session input: the former tmate path (`P3TERX/ssh2actions`) gave
+anyone who could read the run log a shell with the job token, and gating it
+properly would need a deployment environment with required reviewers — a
+repository setting — so it was removed instead. Pushing to `main` starts
+nothing.
 
-- **`Build OpenWrt`** (`.github/workflows/build-openwrt.yml`, `workflow_dispatch`
-  plus `repository_dispatch`) builds on demand, with optional `source_commit` and
-  `feed_commit` pins. There is no interactive-session input: the former tmate
-  path (`P3TERX/ssh2actions`) gave anyone who could read the run log a shell with
-  the job token, and gating it properly would need a deployment environment with
-  required reviewers — a repository setting — so it was removed instead. Pushing
-  to `main` starts nothing.
-- **`Update Checker`** (`.github/workflows/update-checker.yml`) runs on
-  `workflow_dispatch` and on the **1st and 15th** of every month at 00:00 UTC
-  (the old "30th" schedule silently skipped February). It keeps no list of its
-  own: it clones the pinned OpenWrt tree, runs `diy-part1.sh` on it so
-  `feeds.conf.default` gets the Passwall feeds as in a `default` build, then
-  clones every
-  source that file names, at the same URL and branch that `feeds update` uses
-  (`openwrt/openwrt`, the official feeds from `git.openwrt.org`, and the two
-  `Openwrt-Passwall` feeds — eight today, and a feed upstream adds needs no change
-  here). It writes one `name<TAB>full-sha` line per source and compares that with
-  the `SOURCES.txt` of the newest **`default`** release, i.e. with what the last
-  published default build actually compiled. An `_awg` release is skipped on
-  purpose: that variant has no Passwall feeds, so two sources would always look
-  "not recorded" and force a build on every run — and a dispatched build is a
-  `default` one anyway. A build is dispatched only if one of them differs, if a
-  source is missing from that `SOURCES.txt`, or if there is no release yet. There
-  is no "seen this combination" cache any more: it used to skip the comparison,
-  and with it the retry of a build whose release had failed.
+**There is no scheduled build.** Nothing compiles on a timer, and nothing
+dispatches a build when upstream moves: a release appears only when
+**Actions → Build OpenWrt → Run workflow** is started by hand. The former
+`Update Checker` workflow (twice-monthly comparison of upstream commits with the
+newest `SOURCES.txt`, the dispatch it triggered, and the 60-day release pruning
+that lived in its housekeeping job) was removed on request. `repository_dispatch`
+is still accepted and takes no inputs, so it always builds `default`: a script
+can start the same build without the UI, with
+`gh api repos/<owner>/<repo>/dispatches -f event_type=build`.
 
-`Update Checker` dispatches with `${{ github.token }}` (`contents: write`, scoped
-to the `dispatch` job), which works because GitHub's "events triggered by
-`GITHUB_TOKEN` do not create new workflow runs" rule does **not** apply to
-`repository_dispatch` and `workflow_dispatch`. No PAT, no secret, nothing to
-rotate — a fork is ready as it is. The build job runs on `ubuntu-24.04` and
+No workflow uses a PAT or a stored secret: release upload, pruning and cache
+cleanup all run on the built-in `GITHUB_TOKEN`, and `repository_dispatch` /
+`workflow_dispatch` start a run even when the token belongs to the workflow
+itself, so a fresh fork works as it is. The build job runs on `ubuntu-24.04` and
 reuses two caches: `openwrt/dl` (key `openwrt-dl-<hash of both configs>`) and the
 ccache/staging tree kept by `klever1988/cachewrtbuild`.
 
@@ -623,10 +613,6 @@ ccache/staging tree kept by `klever1988/cachewrtbuild`.
 | `prune` | `actions: write`, `contents: write` | deletes caches, artifacts and old releases |
 | `prune-runs-before` / `prune-runs-after` | `actions: write`, `contents: read` | keep the three newest runs of this workflow, at the start and again at the end of every run |
 
-`Update Checker` is split the same way (`check` → `read`, `dispatch` →
-`contents: write`, `housekeeping` → `actions: write` + `contents: write`); its
-`housekeeping` job is the end-of-run prune, and it is the only place that also
-deletes old releases.
 `Validate` and `QEMU boot smoke test` give `actions: write` to their prune jobs
 only, and all of these jobs use just the built-in token: no PAT, no secret, no
 cache key — a fresh fork runs them unchanged. On a fork's pull request the token
@@ -642,7 +628,7 @@ All of this is automatic, and all of it is deliberate:
 | `openwrt-dl-*` caches | only the one for the current hash of both configs is kept | `prune` job |
 | workflow runs | newest three per workflow, enforced at the start **and** at the end of every workflow | `prune-runs-before` / `prune-runs-after` jobs, `scripts/prune-runs.sh 3` |
 | artifacts | deleted after 30 days, plus every artifact of a deleted run | `scripts/prune-artifacts.sh 30` |
-| releases | newest five kept by the build; the checker also drops anything older than 60 days with fewer than two downloads | `prune` job, `Update Checker` housekeeping |
+| releases | newest five kept | `prune` job |
 
 Deleting a run also deletes its logs and artifacts, which is why the run count is
 the main lever; it never touches the release itself. A failed build still trims
@@ -745,7 +731,6 @@ hides exactly the prompt that breaks CI.
 | `files/` | Files copied into the image (`etc/uci-defaults/50-luci-theme` theme default, `etc/sysctl.d/20-ipv6-accept-ra.conf` IPv6 sysctl) |
 | `.github/workflows/validate.yml` | Validation on pull requests and `main`: lint, config check, `make defconfig` dry run (no compile) |
 | `.github/workflows/build-openwrt.yml` | Main build: source, feeds, compile, release upload, housekeeping |
-| `.github/workflows/update-checker.yml` | Twice-monthly upstream check, dispatch, release pruning |
 | `.github/workflows/smoke-qemu.yml` | Boots a published image in QEMU and probes LuCI |
 | `.github/dependabot.yml` | Weekly PRs that move the pinned action SHAs to the next release |
 | `scripts/validate-diffconfig.sh` | Static check of a config file (syntax, duplicates, kmod names vs upstream); `config` runs it on both |
@@ -779,8 +764,7 @@ weekly) and takes minutes, not hours:
 
 Nothing in that workflow compiles a package, publishes an artefact or touches a
 release; it runs with `contents: read`. The firmware build stays manual
-(**Actions → Build OpenWrt**) and is additionally dispatched by the update
-checker when upstream moves.
+(**Actions → Build OpenWrt**); nothing starts it on a schedule.
 
 `Build OpenWrt` runs the same `scripts/check-defconfig.sh` check itself, right
 after `make defconfig` and before `make download`. Otherwise a package that
@@ -857,16 +841,15 @@ cat /proc/consoles
 
 ### Do I need a personal access token or any repository secret?
 
-No. Everything runs on the built-in `GITHUB_TOKEN`: the update checker dispatches
-with it (`contents: write`), which works because GitHub lets `repository_dispatch`
-and `workflow_dispatch` start a run even when the token belongs to the workflow
-itself. Release upload, pruning and cache cleanup use the same token. A fresh fork
-works as it is.
+No. Nothing uses a PAT or a stored secret: release upload, pruning and cache
+cleanup run on the built-in `GITHUB_TOKEN`, and `repository_dispatch` /
+`workflow_dispatch` start a run even when the token belongs to the workflow
+itself. A fresh fork works as it is.
 
 ### How do I update the firmware on a running box?
 
-Either flash the newer image with "Keep settings" on, or let `Update Checker`
-build it and download it from Releases. The build is reproducible from the same
+Start **Actions → Build OpenWrt → Run workflow**, then flash the newer image with
+"Keep settings" on. The build is reproducible from the same
 config file (`.diffconfig`, or `.diffconfig.awg` for the AmneziaWG firmware), so
 an update changes the upstream sources and the packages of that variant, not the
 local configuration. Switching **variant** is the one case where settings must
