@@ -352,7 +352,7 @@ not in the new image.
 | `amneziawg-tools` | `awg` plus the netifd handler `/lib/netifd/proto/amneziawg.sh`, which exposes every 3.1 option (`awg_header_protection_key`, `awg_random_trailers`, `awg_disable_cookies`, `awg_i1`–`awg_i5`, the rekey/keepalive timings, `awg_max_handshake_attempts`) as UCI |
 | `luci-proto-amneziawg` | the interface/peer form, the 3.1 parameter editor and the `vpn://` / `.conf` importer. Its own menu entry (`admin/status/amneziawg`) is removed by `diy-part2.sh` — an interface is still editable through **Network → Interfaces** |
 | `pbr` | the only split-routing engine: policy rules with `src_addr` / `dest_addr` accept IPv4, IPv6 and domain names in the same list, grouped into nft sets by type. `luci-app-pbr` is deliberately **not** installed |
-| `dnsmasq_full_nftset` | what makes domain rules work: dnsmasq resolves a name and fills the nft set pbr matches on. Written out explicitly because pbr refuses to start without it (`errorResolverNotSupported`) |
+| `dnsmasq_full_nftset` | dnsmasq's nft-set support, which pbr uses for domain and `nftset` policies. This app routes by address only, so it does not depend on it; pbr logs `warningResolverNotSupported` and carries on when the support is absent (seen on 25.12.5) |
 | `/etc/awg-variant` | contains `amneziawg`; its absence means `default`. Also carried by the release tag, which gets an `_awg` suffix |
 
 The default `route_allowed_ips=0` is kept on purpose: the tunnel must not take
@@ -382,7 +382,8 @@ by `diy-part1.sh` for this variant only:
 - **Connection**: paste a `vpn://` link or an AmneziaWG `.conf`, press Add, and
   the interface plus its peer are created and brought up, with live state
   ("Connected · last success 12 seconds ago"), traffic counters, a Settings fold
-  (display name, boot switch, `.conf` download) and Remove. The first connection
+  (display name, the DNS server that connection carried, boot switch,
+  `.conf` download) and Remove. The first connection
   starts in all-traffic mode, so the VPN routes something without a second step;
   a second connection joins the egress order. Nothing is typed into a protocol
   form, and nothing is called "handshake" or "proto" on screen.
