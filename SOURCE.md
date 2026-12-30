@@ -1,11 +1,11 @@
 # Source of a published firmware image
 
-The repository itself — the workflows, `.diffconfig`, `.diffconfig.awg`,
-`diy-part1.sh`, `diy-part2.sh` and the `files/` overlay — is MIT (see
+The repository itself (the workflows, `.diffconfig`, `.diffconfig.awg`,
+`diy-part1.sh`, `diy-part2.sh` and the `files/` overlay) is MIT (see
 [LICENSE](LICENSE)) and is the complete build recipe. **An image built from it is
-GPL-2.0 and friends**: the OpenWrt build system, the kernel and every package
-keep their upstream licence. Nothing in an image is closed, and each release
-states where its source is.
+GPL-2.0 and other upstream licences**: the OpenWrt build system, the kernel and
+every package keep their upstream licence. Nothing in an image is closed, and
+each release states where its source is.
 
 ## What a release carries
 
@@ -40,9 +40,8 @@ repository. `diy-part1.sh` adds one set or the other:
 | `default` | `passwall_packages` and `passwall_luci` from the Openwrt-Passwall organisation, prepended so that their packages win over the identically named ones in the official feeds |
 | `amneziawg` | `awg_openwrt` (kernel module, tools, protocol handler) and `awgsplit` (the one-page LuCI app), appended so that the official feeds keep their versions |
 
-Every one of them is pinned at the commit the release was built from, not at
-whatever its branch points to on the day someone reads this. The feeds are
-cloned one commit deep, as `./scripts/feeds` does.
+Each feed is pinned at the commit the release was built from, not at the current
+branch head. The feeds are cloned one commit deep, as `./scripts/feeds` does.
 
 ## Reading or rebuilding a component
 
@@ -64,5 +63,5 @@ There are no patch files and no private packages. `diy-part2.sh` makes the edits
 and [DOCS.md](DOCS.md#what-you-get) lists them: it strips the serial console from
 the x86 image Makefile, removes two LuCI protocol modules whose back end is not
 in the image, and, for `amneziawg` only, removes the menu file of
-`luci-proto-amneziawg` so that one LuCI page remains. They live in this
-repository as a readable script, not as an opaque patch queue.
+`luci-proto-amneziawg` so that one LuCI page remains. The changes live in this
+repository as a script rather than patch files.

@@ -16,11 +16,11 @@ patch file.
 | LuCI entry | **Services → Passwall** | **Network → AmneziaWG** |
 | Release tag | `OpenWrt_openwrt-25.12_<stamp>` | the same with `_awg` appended |
 
-An image carries exactly one split-routing engine. Two would write rules into the
-same firewall tables and compete for the same packets, so the pair is a choice,
-not a set. The workflow's `variant` input decides which configuration is built,
-and moving between them is a clean install (`sysupgrade -n`): the UCI sections of
-the engine that is not there would otherwise survive into an image without the
+Each image carries one split-routing engine. Both write rules into the same
+firewall tables and would match the same traffic, so the two are alternatives.
+The workflow's `variant` input decides which configuration is built, and moving
+between them is a clean install (`sysupgrade -n`): the UCI sections of the
+engine that is not installed would otherwise survive into an image without the
 package that owns them.
 
 ## Contents
@@ -47,17 +47,17 @@ package that owns them.
 
 ## What you get
 
-A router that boots, answers on `http://192.168.1.1` and needs no driver hunting:
-the network adapters of nearly every PC, mini PC, server and virtual machine are
-probed on first boot. On top of a stock OpenWrt come one split-routing UI, the
-legacy iptables stack that third-party plug-ins still expect, full IPv6 with
-prefix delegation, seven LuCI languages and three themes.
+The images boot to `http://192.168.1.1` with the network adapters of PCs, mini
+PCs, servers and virtual machines probed on first boot. Each image adds one
+split-routing UI to stock OpenWrt, the legacy iptables stack that third-party
+plug-ins expect, full IPv6 with prefix delegation, seven LuCI languages and
+three themes.
 
 | Component | Choice |
 | --- | --- |
 | Source | official `openwrt/openwrt`, the branch named in the build workflow |
 | Target | `x86/64`, device `generic`, 16 MB kernel partition, 1024 MB rootfs |
-| Package manager | `apk`; the branch this repository tracks replaced `opkg`, so a plug-in script that calls `opkg` fails |
+| Package manager | `apk`; the branch this repository tracks provides `apk` rather than `opkg`, so a plug-in script that calls `opkg` fails |
 | Configuration | `.diffconfig` or `.diffconfig.awg`, each complete on its own; the workflow picks one with its `variant` input |
 | Feeds | the official `feeds.conf.default`, plus what `diy-part1.sh` adds per variant (see [SOURCE.md](SOURCE.md#feeds)) |
 | LuCI | the official `luci` collection, HTTPS with a self-signed certificate, UPnP IGD via `luci-app-upnp` and `miniupnpd-nftables` |
@@ -70,15 +70,11 @@ prefix delegation, seven LuCI languages and three themes.
 `diy-part2.sh` is the only place that touches upstream sources: three `sed`
 expressions on the x86 image Makefile remove the serial console, two LuCI
 protocol modules are deleted because their back end is not in the image, and for
-`amneziawg` the menu file of `luci-proto-amneziawg` goes as well. There is no
-patch file anywhere in the repository.
+`amneziawg` the menu file of `luci-proto-amneziawg` is removed as well. There is
+no patch file anywhere in the repository.
 
-The image boots on the VGA console. Upstream x86 images append
-`console=ttyS0,<baud>n8` last, which makes `/dev/console` the serial port; on a
-board that exposes a COM port or serial redirection (Intel AMT SOL, IPMI, a
-phantom SuperIO UART) a write to that UART can stall and the boot hangs for
-minutes. `ENABLE_SERIAL_CONSOLE=1` at the top of `diy-part2.sh` restores the
-upstream behaviour.
+The image boots on the VGA console without a serial console; see
+[Why is the serial console disabled, and how do I get it back?](#why-is-the-serial-console-disabled-and-how-do-i-get-it-back).
 
 LuCI can flash an image by itself: **System → Backup / Flash Firmware** from
 `luci-mod-system` uploads the file to `/tmp/firmware.bin`, validates it with
@@ -97,9 +93,9 @@ Download one file from the newest release.
 
 Write it to the target disk with `dd`, balenaEtcher or Rufus, or from an OpenWrt
 that already runs with `sysupgrade -n <file>`. Squashfs keeps the root filesystem
-read-only and puts changes in an overlay, which is what makes a factory reset and
-"keep settings" possible; ext4 is a plain writable root and gives that path up.
-Most machines want the squashfs UEFI image.
+read-only and stores changes in an overlay, which makes a factory reset and
+"keep settings" possible; ext4 uses a plain writable root and does not support
+those features. The squashfs UEFI image is the usual choice.
 
 After the first boot:
 
@@ -136,9 +132,9 @@ They go first so that their `xray-core`, `sing-box`, `microsocks` and `smartdns`
 win over the identically named packages in the official feeds.
 
 Only the sing-box and Hysteria 2 cores are built. Every other core option is
-switched off — Xray, the V2ray and Xray plug-ins, both Shadowsocks variants,
-Simple-Obfs, SmartDNS, Haproxy, NaiveProxy and Shadow-TLS; Shadowsocks-Rust alone
-would pull the whole Rust toolchain into the build. The lines that do it are in
+switched off: Xray, the V2ray and Xray plug-ins, both Shadowsocks variants,
+Simple-Obfs, SmartDNS, Haproxy, NaiveProxy and Shadow-TLS. Shadowsocks-Rust alone
+would pull the whole Rust toolchain into the build. The selection is in
 `.diffconfig`, and the versions that came out are in the release's
 `PACKAGES.txt` and `feeds.buildinfo`.
 
@@ -172,17 +168,16 @@ package, no sing-box, no Hysteria 2 and no Geoview in the image.
 | `dnsmasq`'s nft-set support | what pbr uses for domain and `nftset` policies. Routing here is by address only, so nothing depends on it; pbr logs `warningResolverNotSupported` and carries on when the support is absent |
 | `/etc/awg-variant` | marks the image; without the file the image is the `default` one |
 
-`route_allowed_ips` stays `0`. The tunnel must not take over the main routing
-table: policy, and with it failover, is decided in one place, by pbr, instead of
-being split between the peer configuration and the rules.
+`route_allowed_ips` stays `0`: pbr owns the main routing table so policy and
+failover are decided in one place rather than split between the peer
+configuration and the rules.
 
-Two behaviours sit outside the UI and are worth knowing before you debug a
-tunnel. `awg setconf` rejects `Address` and `MTU` — they are wg-quick keys, and
-the netifd handler sets them separately, so pasting a `.conf` into `awg setconf`
-by hand fails on those two lines. A configuration that netifd rejects is retried
-every five seconds for as long as the interface stays up, and
-`ubus call network.interface.<name> status` reports only `errors[0].code`; the
-reason itself is in `logread`.
+Two behaviours sit outside the UI. `awg setconf` rejects `Address` and `MTU`;
+they are wg-quick keys, and the netifd handler sets them separately, so pasting
+a `.conf` into `awg setconf` by hand fails on those two lines. A configuration
+that netifd rejects is retried every five seconds for as long as the interface
+stays up. `ubus call network.interface.<name> status` reports only
+`errors[0].code`; the reason is in `logread`.
 
 ### The one-page UI
 
@@ -196,9 +191,9 @@ click away inside it. It comes from the `awgsplit` feed
   interface and its peer are created and brought up; the row shows live state,
   traffic counters, and a Settings fold with the display name, the `DNS =`
   server that connection carried, the boot switch and a `.conf` download.
-  The first connection starts in all-traffic mode, so the tunnel carries
-  something without a second step; connections added later join the egress
-  order. Nothing has to be typed into a protocol form.
+  The first connection starts in all-traffic mode, so the tunnel carries traffic
+  without further configuration; connections added later join the egress order.
+  No protocol form input is required.
 - **Split routing**: two modes, all traffic or only the list, and one paste box
   that takes IPv4 and IPv6 addresses and networks with `#` comments and mixed
   separators. Apply writes the pbr policy. The list decides what uses the VPN,
@@ -225,11 +220,11 @@ firmware.
 
 ## Network drivers
 
-92 driver packages: 69 Ethernet controllers, 20 Ethernet PHYs, and 3 that belong
-to a virtual machine, a cloud host or an AMD SoC. They are counted per package,
-not per chip — `r8169` alone covers the Realtek RTL8111/8168/8125 family — and the
-set is the same in both configurations. Every wired adapter a PC, mini PC, server
-or virtual machine is likely to present is therefore probed at boot.
+92 driver packages: 69 Ethernet controllers, 20 Ethernet PHYs, and 3 for a
+virtual machine, cloud host or AMD SoC. They are counted per package rather than
+per chip (`r8169` alone covers the Realtek RTL8111/8168/8125 family), and the set
+is the same in both configurations. Common wired adapters for PCs, mini PCs,
+servers and virtual machines are therefore probed at boot.
 
 | Vendor | Drivers | Count |
 | --- | --- | --- |
@@ -288,24 +283,23 @@ configuration cannot drift into asking for one.
 | `gve` | Google gVNIC (Compute Engine) | a machine type with `virtio-net`, the default NIC there |
 | `mana` | Microsoft Azure MANA | an Azure size that exposes `hv_netvsc`, which is built into the kernel |
 
-Writing a package for one of them in a local `package/kernel/extra-nics/` tree
-does not work either. Those drivers expose kernel Kconfig prompts that no shipped
-configuration answers, and OpenWrt builds with `FAIL_ON_UNCONFIGURED=1`, so the
-build stops at the first unanswered prompt instead of producing a bigger image. A
-`default y` in the driver's own Kconfig does not help: `conf` looks for a value
-in `.config`, not for a default.
+A local `package/kernel/extra-nics/` package for one of them also fails. Those
+drivers expose kernel Kconfig prompts that no shipped configuration answers, and
+OpenWrt builds with `FAIL_ON_UNCONFIGURED=1`, so the build stops at the first
+unanswered prompt instead of producing a bigger image. A `default y` in the
+driver's own Kconfig does not help: `conf` looks for a value in `.config`, not
+for a default.
 
-In your own fork the recipe is a `KernelPackage` whose `KCONFIG` names the
-driver's kernel symbol, an explicit answer for every symbol that driver depends
-on, and the matching `CONFIG_PACKAGE_kmod-<driver>=y` in both configuration
-files. `scripts/validate-diffconfig.sh` objects until the package exists in the
-tree it checks against, which is the point of the gate.
+In a fork, the recipe is a `KernelPackage` whose `KCONFIG` names the driver's
+kernel symbol, an explicit answer for every symbol that driver depends on, and
+the matching `CONFIG_PACKAGE_kmod-<driver>=y` in both configuration files.
+`scripts/validate-diffconfig.sh` objects until the package exists in the tree it
+checks against, by design.
 
 ## Virtual machines and cloud guests
 
-Nothing has to be patched for a virtual machine: for every selected `kmod-*`
-package, OpenWrt writes that package's `KCONFIG` entry into the kernel `.config`
-itself.
+No patch is needed for a virtual machine: for every selected `kmod-*` package,
+OpenWrt writes that package's `KCONFIG` entry into the kernel `.config` itself.
 
 | Hypervisor / cloud | NIC | State |
 | --- | --- | --- |
@@ -346,8 +340,8 @@ whose back end is missing is offered.
 | DHCPv6 client | `dhcpv6` | `odhcp6c`, address and prefix delegation |
 | Relay bridge | `relay` | `relayd` and `luci-proto-relay` |
 
-**PPTP** and **PPPoA** are the exception, and `diy-part2.sh` handles it:
-`ppp.sh` from the `ppp` package registers both handlers, but `ppp-mod-pptp` and
+**PPTP** and **PPPoA** are exceptions handled by `diy-part2.sh`: `ppp.sh` from
+the `ppp` package registers both handlers, but `ppp-mod-pptp` and
 `ppp-mod-pppoa` are not selected, so the two entries would appear and then fail.
 Their UI modules are deleted instead (`HIDE_UNUSABLE_PROTOS=1`).
 
@@ -358,7 +352,7 @@ through the `router` default package set in `include/target.mk`, which also brin
 
 Bonding is a device, not an interface protocol. With `kmod-bonding` installed,
 LuCI offers **Bonding/Aggregation device** in **Devices → Add device
-configuration** — the entry appears when `/sys/module/bonding` exists. Create the
+configuration**; the entry appears when `/sys/module/bonding` exists. Create the
 bond there and put one of the protocols above on top of it. `proto-bonding`, the
 legacy UCI protocol, is installed too, but upstream has no LuCI page for it.
 
@@ -383,7 +377,7 @@ IA_PD receives a sub-prefix of the prefix on the LAN interface, and odhcpd
 installs the route back to that router's link-local address; no extra route or
 firewall rule is needed. It works when all of these hold:
 
-- the ISP delegates more than a single `/64` — `/60`, `/56` and larger;
+- the ISP delegates more than a single `/64` (`/60`, `/56` and larger);
 - `network.lan.ip6assign` is shorter than 64. `bin/config_generate` sets `60` for
   a static LAN, which leaves room to delegate;
 - `dhcp.lan.dhcpv6` and `dhcp.lan.ra` are `server` (`odhcpd.defaults` sets both
@@ -430,10 +424,10 @@ match.
 
 ## Languages and themes
 
-Seven languages: Arabic, English, French, Russian, Spanish, Simplified Chinese and
-Traditional Chinese. The first six are the official languages of the United
-Nations; Traditional Chinese is what this repository adds to them. English is the
-source language of both LuCI and the AmneziaWG page, so it needs no package.
+Seven languages: the six official languages of the United Nations (Arabic,
+English, French, Russian, Spanish and Simplified Chinese) plus Traditional
+Chinese. English is the source language of both LuCI and the AmneziaWG page, so
+it needs no package.
 
 Both configuration files set `CONFIG_LUCI_LANG_{ar,es,fr,ru,zh_Hans,zh_Hant}`. In
 `luci.mk` every translation package is declared as
@@ -456,8 +450,9 @@ is one `CONFIG_LUCI_LANG_<lang>` line, with the known names in
 `feeds/luci/luci.mk`, plus a rebuild.
 
 `luci-app-passwall/po/` holds only `zh-cn` upstream, so its pages stay English in
-the other six. Translating it means committing a `.po` file to the Passwall
-feed — a feed change rather than a configuration change, so it is not done here.
+the other six. Translating it requires committing a `.po` file to the Passwall
+feed, which is a feed change rather than a configuration change, so it is not
+done here.
 
 Three themes are installed:
 
@@ -478,9 +473,9 @@ uci set luci.main.mediaurlbase=/luci-static/openwrt2020   # or /luci-static/boot
 uci commit luci
 ```
 
-`luci-theme-openwrt`, the classic theme, is not installed. Neither is a
-third-party theme such as Argon: it would mean cloning its repository into
-`package/` from `diy-part1.sh`, together with `luci-app-argon-config`.
+`luci-theme-openwrt`, the classic theme, is not installed. Third-party themes are
+not installed either: adding one would require cloning its repository into
+`package/` from `diy-part1.sh`, together with any companion LuCI app.
 
 ## Releases and artefacts
 
@@ -506,9 +501,10 @@ the kernel bundle, and the build metadata (`profiles.json`, `config.buildinfo`,
 `feeds.buildinfo`, `version.buildinfo`).
 
 OpenWrt also writes its own `sha256sums` into `bin/targets/*/*/`. That file is
-dropped before the upload: GitHub treats release asset names as unique whatever
-their case, so it would collide with `SHA256SUMS`. Ours covers every asset in the
-release, the SBOM included; the upstream one covers the image directory only.
+dropped before upload: GitHub treats release asset names as unique regardless of
+case, so it would collide with `SHA256SUMS`. The release `SHA256SUMS` covers
+every asset in the release, including the SBOM; the upstream file covers the
+image directory only.
 
 There is no signing key and no secret. Provenance comes from
 `actions/attest-build-provenance`, which signs a statement with the workflow's
@@ -556,8 +552,9 @@ release.
   warning when `qemu-system-x86_64` is not installed.
 
 The test does not check the guest's package list or its listening sockets:
-without a serial console and without a password there is no way in. `PACKAGES.txt`
-in the release covers the package list from the target manifest instead.
+without a serial console and without a password there is no login path.
+`PACKAGES.txt` in the release covers the package list from the target manifest
+instead.
 
 ## Updating and rebuilding
 
@@ -579,7 +576,7 @@ gh api repos/<owner>/<repo>/dispatches -f event_type=build
 No workflow uses a personal access token or a stored secret: release upload,
 pruning and cache cleanup all run on the built-in `GITHUB_TOKEN`, and both
 dispatch events start a run even when the token belongs to the workflow itself,
-so a fresh fork works as it is.
+so a fresh fork works without configuration.
 
 The build job runs on `ubuntu-24.04` and reuses two caches: the package downloads
 in `openwrt/dl`, keyed by a hash of both configuration files, and the
@@ -610,7 +607,7 @@ rather than a workflow one.
 Every run resolves the source revisions before it clones anything, then checks
 out exactly those commits, so a rebuild cannot drift to a newer branch head.
 
-1. `Resolve the source revision` pins the commit of `openwrt/openwrt` — the head
+1. `Resolve the source revision` pins the commit of `openwrt/openwrt`: the head
    of the branch, or `source_commit` when the input is given.
 2. `Update feeds` clones the feeds one commit deep, as `./scripts/feeds` does.
    `Pin feeds to the requested revisions` fetches the requested commit first,
@@ -669,7 +666,7 @@ make defconfig          # a malformed file fails here already
 make prepare-tmpinfo    # only after touching package/ or adding a feed
 ```
 
-The gate that bites is the kernel configuration stage. OpenWrt merges the
+The failing stage is the kernel configuration step. OpenWrt merges the
 selected `kmod-*` `KCONFIG` entries into the kernel `.config` and then runs
 `scripts/kconfig/conf` in the unpacked kernel tree with
 `FAIL_ON_UNCONFIGURED=1`, so the first unanswered prompt ends the build. To find
@@ -687,7 +684,7 @@ exactly the prompt that breaks CI.
 
 ## Retention
 
-All of it is automatic:
+Retention is automatic:
 
 | Object | Policy | Enforced by |
 | --- | --- | --- |
@@ -697,11 +694,11 @@ All of it is automatic:
 | artefacts | deleted after 30 days, and with every deleted run | `scripts/prune-artifacts.sh 30` |
 | releases | newest five kept | `prune` job |
 
-The run count is the main lever, because deleting a run also deletes its logs and
-artefacts; it never touches a release. A failed build still trims the run list,
-since that job runs with `always()`, while caches and artefacts are pruned only
-after a successful build: the cache from the last good build is what makes the
-next attempt cheap.
+Deleting a run also deletes its logs and artefacts, so the run count bounds
+them; run deletion never touches a release. A failed build still trims the run
+list, because that job runs with `always()`, while caches and artefacts are
+pruned only after a successful build: the cache from the last successful build
+remains for the next attempt.
 
 ## Repository layout
 
@@ -752,7 +749,7 @@ release, and it runs with `contents: read`.
 `Build OpenWrt` runs `scripts/check-defconfig.sh` itself right after
 `make defconfig` and before `make download`. Without that, a package that
 upstream renamed or dropped between two weekly runs would disappear from a
-release without a word.
+release silently.
 
 ## Removing it
 
@@ -780,19 +777,18 @@ listed in [Flash an image](#flash-an-image).
 
 ### Why does this track its branch and not an older release branch?
 
-Because of Go. The Go programs in the Passwall feed need a Go toolchain newer than
-the one older OpenWrt branches ship, and the branch this repository tracks
-provides it. Building against an older branch stops at the first package whose
-`go.mod` asks for more. The price of the newer branch is `apk` instead of `opkg`,
-so instructions written for `opkg` do not apply.
+The Go programs in the Passwall feed require a Go toolchain newer than older
+OpenWrt branches provide, and the branch this repository tracks provides it.
+Building against an older branch stops at the first package whose `go.mod` asks
+for more. The newer branch uses `apk` instead of `opkg`, so instructions written
+for `opkg` do not apply.
 
 ### Why are some server and cloud NIC drivers missing?
 
 `enic`, `ionic`, `idpf`, `libwx`, `ngbe`, `txgbe`, `nfp`, `gve` and `mana` have
-no `kmod-*` package upstream, and a hand-written one stops the build at the first
-kernel prompt that nothing answers. Use a machine type that exposes `virtio-net`,
-`hv_netvsc`, `vmxnet3`, `e1000e` or `amazon-ena`; the per-driver alternatives are
-in [Adapters this image does not carry](#adapters-this-image-does-not-carry).
+no `kmod-*` package upstream, and a hand-written one stops the build at the
+first unanswered kernel prompt. The alternatives are listed in
+[Adapters this image does not carry](#adapters-this-image-does-not-carry).
 
 ### Why is the serial console disabled, and how do I get it back?
 
@@ -815,24 +811,23 @@ without setup. See [Permissions](#permissions) for what each job may write.
 
 ### How do I update the firmware on a running box?
 
-Start **Actions → Build OpenWrt → Run workflow** and flash the newer image with
-"Keep settings" on. The configuration is the file in this repository, so an update
-changes the upstream sources and the packages, not your local settings. Switching
-between the two firmwares is the one case that needs `sysupgrade -n`.
+Run **Actions → Build OpenWrt → Run workflow** and flash the newer image with
+"Keep settings" on. An update changes the upstream sources and packages, not the
+local configuration; [Flash an image](#flash-an-image) lists the cases that need
+`sysupgrade -n`.
 
 ### How do I change the default theme or language?
 
-Theme: `uci set luci.main.mediaurlbase=…; uci commit luci`, or edit
-`files/etc/uci-defaults/50-luci-theme` and rebuild. Language: the selector under
-**System → System → Language and Style**; all seven languages are already
-installed.
+The build-time theme default is in `files/etc/uci-defaults/50-luci-theme`. At
+runtime, use the selectors under **System → System → Language and Style**; all
+seven languages are installed (see [Languages and themes](#languages-and-themes)).
 
 ### Why `apk` and not `opkg`?
 
-The branch this repository tracks replaced `opkg` with `apk`: `apk add`,
+The branch this repository tracks uses `apk` rather than `opkg`: `apk add`,
 `apk del`, `apk info`. LuCI's Software page and Passwall work with it, while a
-third-party plug-in whose script calls `opkg` fails; change the script or skip the
-plug-in.
+third-party plug-in whose script calls `opkg` fails and needs its script changed
+or the plug-in skipped.
 
 ### Is Attended Sysupgrade supported?
 
